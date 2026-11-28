@@ -14,7 +14,7 @@
 //! - [`terminated`]: when the system asks the process to end.
 //!
 //! The OPCP library itself (`opcp_desktop`) is used directly elsewhere: it
-//! gives the same interface on every platform it implements.
+//! is meant to give the same interface on every platform it implements.
 //!
 //! Today, Linux, the platform that opcp-lib implements.
 
