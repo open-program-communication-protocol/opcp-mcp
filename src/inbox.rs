@@ -2,20 +2,20 @@
 //! where each accepted delivery is saved until the client takes it.
 
 use std::collections::BTreeMap;
-use std::fs::{DirBuilder, File, OpenOptions};
+use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::fd::OwnedFd;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use bytes::Bytes;
+use opcp_desktop::SharedMimeInfo;
 use opcp_desktop::core::{
-    Admission, Bytes as B, Content, DELIVER, Deliver, Error, MediaType, Program, Receiver, TARGETS,
-    Target, TargetId,
+    Admission, Bytes as B, Content, DELIVER, Deliver, Error, MediaType, Receiver, TARGETS, Target,
+    TargetId,
 };
-use opcp_desktop::{Caller, SharedMimeInfo};
 use serde::Serialize;
+
+use crate::platform::{self, Caller, Handle, User};
 
 /// Most bytes read from a handle. Data and text are already bounded by the
 /// limits of the binding.
@@ -63,7 +63,7 @@ struct State {
 
 /// The receiver of the instance.
 pub struct Inbox {
-    uid: u32,
+    user: User,
     hierarchy: SharedMimeInfo,
     dir: PathBuf,
     targets: Mutex<Vec<Target>>,
@@ -75,7 +75,7 @@ pub struct Inbox {
 impl std::fmt::Debug for Inbox {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Inbox")
-            .field("uid", &self.uid)
+            .field("user", &self.user)
             .field("dir", &self.dir)
             .finish_non_exhaustive()
     }
@@ -83,15 +83,15 @@ impl std::fmt::Debug for Inbox {
 
 impl Inbox {
     /// An inbox that saves into `dir`, which it creates when it first saves.
-    /// Only senders with user id `uid` are admitted.
+    /// Only senders of `user` are admitted.
     pub fn new(
-        uid: u32,
+        user: User,
         hierarchy: SharedMimeInfo,
         dir: PathBuf,
         changed: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         Self {
-            uid,
+            user,
             hierarchy,
             dir,
             targets: Mutex::new(Vec::new()),
@@ -159,27 +159,14 @@ impl Inbox {
         first
     }
 
-    fn ensure_dir(&self) -> io::Result<()> {
-        if let Some(parent) = self.dir.parent() {
-            DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(parent)?;
-        }
-        match DirBuilder::new().mode(0o700).create(&self.dir) {
-            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => Err(e),
-            _ => Ok(()),
-        }
-    }
-
     /// Saves every item, or none.
     async fn save(
         &self,
         target: &TargetId,
         sender: Sender,
-        content: Vec<Content<Bytes, OwnedFd>>,
+        content: Vec<Content<Bytes, Handle>>,
     ) -> Result<Vec<Entry>, Error> {
-        self.ensure_dir()
+        platform::create_private_dir(&self.dir)
             .map_err(|e| Error::failed(format!("inbox: {e}")))?;
         let first = self.reserve(content.len());
         let mut entries: Vec<Entry> = Vec::new();
@@ -209,7 +196,7 @@ impl Inbox {
         n: u64,
         target: &TargetId,
         sender: &Sender,
-        c: Content<Bytes, OwnedFd>,
+        c: Content<Bytes, Handle>,
         written: &mut Vec<PathBuf>,
     ) -> Result<Entry, Error> {
         let media_type = c.media_type().clone();
@@ -262,12 +249,7 @@ impl Inbox {
 }
 
 fn create_new(path: &Path) -> Result<File, Error> {
-    OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)
-        .map_err(|e| Error::failed(format!("inbox: {e}")))
+    platform::create_private_file(path).map_err(|e| Error::failed(format!("inbox: {e}")))
 }
 
 fn write_new(path: &Path, bytes: &[u8], written: &mut Vec<PathBuf>) -> Result<(), Error> {
@@ -277,8 +259,8 @@ fn write_new(path: &Path, bytes: &[u8], written: &mut Vec<PathBuf>) -> Result<()
         .map_err(|e| Error::failed(format!("inbox: {e}")))
 }
 
-fn copy_handle(fd: OwnedFd, mut to: File) -> Result<(), Error> {
-    let mut from = File::from(fd).take(MAX_HANDLE + 1);
+fn copy_handle(fd: Handle, mut to: File) -> Result<(), Error> {
+    let mut from = platform::file_of(fd).take(MAX_HANDLE + 1);
     let n = io::copy(&mut from, &mut to).map_err(|e| Error::failed(format!("handle: {e}")))?;
     if n > MAX_HANDLE {
         return Err(Error::too_large(format!("at most {MAX_HANDLE} bytes")));
@@ -316,29 +298,13 @@ fn extension(media_type: &MediaType, filename: Option<&str>) -> String {
     format!(".{e}")
 }
 
-fn sender_of(caller: &Caller) -> Sender {
-    let peer = &caller.peer;
-    match &peer.program {
-        Program::Known(id) => Sender {
-            program: Some(id.as_str().to_owned()),
-            executable: None,
-            verified: true,
-        },
-        Program::Unknown => Sender {
-            program: None,
-            executable: peer.exe.as_ref().map(|p| p.display().to_string()),
-            verified: false,
-        },
-    }
-}
-
-impl Receiver<Caller, Bytes, OwnedFd> for Inbox {
+impl Receiver<Caller, Bytes, Handle> for Inbox {
     fn implements(&self, operation: &str) -> bool {
         operation == DELIVER || operation == TARGETS
     }
 
     fn admit(&self, caller: &Caller, _: &Admission<'_>) -> Result<(), Error> {
-        if caller.peer.uid != self.uid {
+        if User::of(caller) != self.user {
             return Err(Error::denied("user not allowed"));
         }
         Ok(())
@@ -348,11 +314,7 @@ impl Receiver<Caller, Bytes, OwnedFd> for Inbox {
         Ok(self.targets())
     }
 
-    async fn deliver(
-        &self,
-        caller: &Caller,
-        request: Deliver<Bytes, OwnedFd>,
-    ) -> Result<(), Error> {
+    async fn deliver(&self, caller: &Caller, request: Deliver<Bytes, Handle>) -> Result<(), Error> {
         let exposed = self.targets();
         // The instance itself accepts no content: it has no manifest and
         // its program no media ranges. Content goes to a target.
@@ -371,7 +333,7 @@ impl Receiver<Caller, Bytes, OwnedFd> for Inbox {
         }
         let id = target.id.clone();
         let entries = self
-            .save(&id, sender_of(caller), request.into_content())
+            .save(&id, platform::sender(caller), request.into_content())
             .await?;
         {
             let mut state = self.state.lock().expect("poisoned");

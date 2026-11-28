@@ -2,7 +2,6 @@
 //! is delivered to them.
 
 use std::fs::File;
-use std::os::fd::OwnedFd;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -19,8 +18,9 @@ use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 
 use crate::inbox::Inbox;
+use crate::platform::{self, Handle};
 
-type Item = Content<Bytes, OwnedFd>;
+type Item = Content<Bytes, Handle>;
 
 /// A failure of a tool, reported to the client as a tool error.
 #[derive(Debug)]
@@ -358,7 +358,8 @@ fn item(desktop: &Desktop, v: &Value, describe: bool) -> Result<Item, ToolError>
             } else {
                 // Opened for reading only, as the core requires.
                 let file = File::open(path).map_err(|e| format!("{p}: {e}"))?;
-                Content::new(mt, location, Some(B::Handle(OwnedFd::from(file)))).map_err(bad)?
+                Content::new(mt, location, Some(B::Handle(platform::handle_of(file))))
+                    .map_err(bad)?
             };
             match path
                 .file_name()

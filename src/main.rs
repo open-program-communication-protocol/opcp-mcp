@@ -3,9 +3,9 @@
 //! publishes.
 
 mod inbox;
+mod platform;
 mod tools;
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use clap::Parser;
@@ -100,9 +100,9 @@ async fn main() -> std::process::ExitCode {
     let inbox = {
         let out = out.clone();
         Arc::new(Inbox::new(
-            rustix::process::getuid().as_raw(),
+            platform::User::current(),
             desktop.hierarchy().clone(),
-            inbox_dir(),
+            platform::inbox_dir(),
             move || out.notify("notifications/resources/list_changed"),
         ))
     };
@@ -113,7 +113,7 @@ async fn main() -> std::process::ExitCode {
         let line = tokio::select! {
             l = lines.next_line() => l,
             _ = tokio::signal::ctrl_c() => break,
-            _ = terminated() => break,
+            _ = platform::terminated() => break,
         };
         let line = match line {
             Ok(Some(l)) => l,
@@ -146,42 +146,12 @@ async fn main() -> std::process::ExitCode {
     std::process::ExitCode::SUCCESS
 }
 
-async fn terminated() {
-    match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-        Ok(mut s) => {
-            s.recv().await;
-        }
-        Err(_) => std::future::pending().await,
-    }
-}
-
 fn program_id(s: &str) -> Result<ProgramId, String> {
     if opcp_desktop::is_valid_program_id(s) {
         Ok(ProgramId::new(s).expect("valid"))
     } else {
         Err(format!("--program: {s:?} is not a program identifier"))
     }
-}
-
-/// A directory of this process for what it receives: under
-/// `$XDG_RUNTIME_DIR`, or the cache directory when there is none.
-fn inbox_dir() -> PathBuf {
-    let base = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| {
-            std::env::var_os("XDG_CACHE_HOME")
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-        })
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
-        .unwrap_or_else(std::env::temp_dir);
-    let started = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    base.join("opcp-mcp")
-        .join(format!("{}-{started}", std::process::id()))
 }
 
 fn error(id: Value, code: i64, message: &str) -> Value {
