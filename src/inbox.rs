@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use bytes::Bytes;
 use opcp_desktop::SharedMimeInfo;
 use opcp_desktop::core::{
-    Admission, Bytes as B, Content, DELIVER, Deliver, Error, MediaType, Receiver, TARGETS, Target,
+    Admission, Bytes as B, Content, Deliver, Error, MediaType, Op, Receiver, Target,
     TargetId,
 };
 use serde::Serialize;
@@ -299,8 +299,8 @@ fn extension(media_type: &MediaType, filename: Option<&str>) -> String {
 }
 
 impl Receiver<Caller, Bytes, Handle> for Inbox {
-    fn implements(&self, operation: &str) -> bool {
-        operation == DELIVER || operation == TARGETS
+    fn implements(&self, _: &Caller, op: &Op<'_>) -> bool {
+        matches!(op, Op::Deliver | Op::Targets)
     }
 
     fn admit(&self, caller: &Caller, _: &Admission<'_>) -> Result<(), Error> {
