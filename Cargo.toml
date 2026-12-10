@@ -7,7 +7,7 @@ rust-version = "1.85"
 description = "An MCP server that sends and receives content over OPCP"
 
 [dependencies]
-opcp-desktop = { path = "../../../opcp-lib/rust/crates/opcp-desktop" }
+opcp-desktop = { git = "https://github.com/open-program-communication-protocol/opcp-rs", rev = "bec7c89471efc4bebae32a162cb32783b237a70f" }
 bytes = "1.12"
 clap = { version = "4.6", features = ["derive"] }
 rustix = { version = "1.1.6", features = ["process"] }
@@ -23,4 +23,4 @@ missing_debug_implementations = "warn"
 all = { level = "warn", priority = -1 }
 
 [dev-dependencies]
-opcp-desktop = { path = "../../../opcp-lib/rust/crates/opcp-desktop" }
+opcp-desktop = { git = "https://github.com/open-program-communication-protocol/opcp-rs", rev = "bec7c89471efc4bebae32a162cb32783b237a70f" }

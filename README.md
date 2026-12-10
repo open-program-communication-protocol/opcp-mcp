@@ -2,6 +2,18 @@
 
 An MCP server, over standard input and output, that lets an MCP client send content to other programs over OPCP (Open Program Communication Protocol) and receive content as one of its targets, such as a conversation. It uses only standard MCP.
 
+> Work in progress. It follows the drafts of the OPCP specification and the reference implementation, [opcp-rs](https://github.com/open-program-communication-protocol/opcp-rs), and changes with them. Linux only.
+
+## Installing
+
+With Rust 1.85 or later:
+
+```
+cargo install --locked --git https://github.com/open-program-communication-protocol/opcp-mcp
+```
+
+This puts `opcp-mcp` in `~/.cargo/bin`, which has to be in the `PATH` of the MCP client.
+
 ## Running
 
 ```

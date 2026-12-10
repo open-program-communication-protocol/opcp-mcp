@@ -498,6 +498,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 [[package]]
 name = "opcp-core"
 version = "0.1.0"
+source = "git+https://github.com/open-program-communication-protocol/opcp-rs?rev=bec7c89471efc4bebae32a162cb32783b237a70f#bec7c89471efc4bebae32a162cb32783b237a70f"
 dependencies = [
  "serde_json",
  "thiserror",
@@ -506,6 +507,7 @@ dependencies = [
 [[package]]
 name = "opcp-desktop"
 version = "0.1.0"
+source = "git+https://github.com/open-program-communication-protocol/opcp-rs?rev=bec7c89471efc4bebae32a162cb32783b237a70f#bec7c89471efc4bebae32a162cb32783b237a70f"
 dependencies = [
  "bytes",
  "futures-util",
@@ -523,6 +525,7 @@ dependencies = [
 [[package]]
 name = "opcp-http-unix"
 version = "0.1.0"
+source = "git+https://github.com/open-program-communication-protocol/opcp-rs?rev=bec7c89471efc4bebae32a162cb32783b237a70f#bec7c89471efc4bebae32a162cb32783b237a70f"
 dependencies = [
  "bytes",
  "futures-util",
